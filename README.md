@@ -22,7 +22,7 @@ Companies can still keep these rules as their own policy. But in practice:
 
 ### 1. Plan: check every route before it leaves
 - Simulates who is on board after each drop and flags any route where **a woman is left alone with the driver** without an escort (which covers "woman as last drop").
-- Explains the risk in plain words: *"After Arjun's drop at Hebbal, Priya and Neha ride with only the driver for about N km, and Neha is the last drop."*
+- Explains the risk in plain words: *"After Arjun's drop at Hebbal, Priya and Neha ride with only the driver for about 10.8 km, and Neha is the last drop."*
 - Offers a **one-click fix**: the shortest safe re-ordering (a man dropped last), with the extra distance it costs, or assigning an escort when no re-ordering can make it safe.
 
 ### 2. Watch: monitor the trip until everyone is home

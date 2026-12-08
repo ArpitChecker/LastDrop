@@ -243,6 +243,9 @@ function hav(a,b){ var R=6371000,toR=Math.PI/180,dLa=(b[0]-a[0])*toR,dLo=(b[1]-a
 function xy(p,ref){ var k=111320; return [(p[1]-ref[1])*k*Math.cos(ref[0]*Math.PI/180),(p[0]-ref[0])*k]; }
 function segDist(p,a,b){ var P=xy(p,a),B=xy(b,a),L=B[0]*B[0]+B[1]*B[1],t=L?Math.max(0,Math.min(1,(P[0]*B[0]+P[1]*B[1])/L)):0,dx=P[0]-t*B[0],dy=P[1]-t*B[1]; return Math.sqrt(dx*dx+dy*dy); }
 function distToLine(p,line){ var m=1e12; for(var i=1;i<line.length;i++){ var d=segDist(p,line[i-1],line[i]); if(d<m) m=d; } return m; }
+// distance to the part of the route the cab should be on now: searches a window ahead of the last matched segment,
+// so a route that passes the same roads twice can't hide a detour
+function distAlong(p,line,from){ var lo=Math.max(1,from-30), hi=Math.min(line.length-1,from+250), m=1e12, at=from; for(var i=lo;i<=hi;i++){ var d=segDist(p,line[i-1],line[i]); if(d<m){ m=d; at=i; } } return {d:m,i:at}; }
 function decodePoly(str){ var i=0,lat=0,lng=0,out=[]; while(i<str.length){ var b,sh=0,r=0; do{ b=str.charCodeAt(i++)-63; r|=(b&31)<<sh; sh+=5; }while(b>=32); lat+=(r&1)?~(r>>1):(r>>1); sh=0;r=0; do{ b=str.charCodeAt(i++)-63; r|=(b&31)<<sh; sh+=5; }while(b>=32); lng+=(r&1)?~(r>>1):(r>>1); out.push([lat/1e5,lng/1e5]); } return out; }
 function lineLen(line){ var s=0; for(var i=1;i<line.length;i++) s+=hav(line[i-1],line[i]); return s; }
 
@@ -289,6 +292,27 @@ function checkTrip(trip){
 }
 function permutations(arr){ if(arr.length<=1) return [arr.slice()]; var out=[]; arr.forEach(function(x,i){ var rest=arr.slice(0,i).concat(arr.slice(i+1)); permutations(rest).forEach(function(p){ out.push([x].concat(p)); }); }); return out; }
 function routeLenEst(office,stops){ var pts=[[office.lat,office.lng]].concat(stops.map(function(s){return [s.lat,s.lng];})); var t=0; for(var i=1;i<pts.length;i++) t+=hav(pts[i-1],pts[i]); return t*1.35; }
+function safeOrders(trip){
+  if(trip.stops.length>7) return [];
+  var list=[];
+  permutations(trip.stops).forEach(function(order){
+    var on=order.slice(), safe=true;
+    for(var i=0;i<order.length&&safe;i++){ on=on.filter(function(s){return s!==order[i];}); var w=on.some(function(s){return s.gender==="F";}), m=on.some(function(s){return s.gender==="M";}); if(w&&!m) safe=false; }
+    if(safe) list.push({order:order,len:routeLenEst(trip.office,order)});
+  });
+  return list.sort(function(a,b){return a.len-b.len;});
+}
+// checks the 3 shortest safe orders on real roads and keeps the shortest by road
+function roadBest(trip){
+  var key=routeKey(trip); if(trip._rb&&trip._rb.key===key) return trip._rb.p;
+  var cands=safeOrders(trip).slice(0,3);
+  var p=Promise.all([getRoute(trip)].concat(cands.map(function(c){ return getRoute({office:trip.office,stops:c.order}); }))).then(function(rs){
+    var base=rs[0], best=null;
+    cands.forEach(function(c,i){ var r=rs[i+1]; if(!best||r.dist<best.dist) best={order:c.order,dist:r.dist,extra:Math.max(0,r.dist-base.dist),road:r.road&&base.road}; });
+    return best;
+  });
+  trip._rb={key:key,p:p}; return p;
+}
 function bestSafeOrder(trip){
   if(trip.stops.length>7) return null;
   var best=null;
@@ -360,13 +384,14 @@ function renderPlan(){
     if(!r.ok){
       var best=bestSafeOrder(t);
       body+=r.issues.map(function(x){ return '<div class="issue">'+esc(x.text)+'</div>'; }).join("");
-      body+='<div class="fixes">'+(best?'<button class="btn sm safe" type="button" data-fix="reorder" data-i="'+i+'">Reorder: drop '+esc(best.order[best.order.length-1].name)+' last (+'+km(Math.max(0,best.len-routeLenEst(t.office,t.stops)))+' est.)</button>':'')+
+      body+='<div class="fixes">'+(best?'<button class="btn sm safe" type="button" data-fix="reorder" data-i="'+i+'" id="rb'+i+'">Reorder: drop '+esc(best.order[best.order.length-1].name)+' last (checking road distance...)</button>':'')+
         '<button class="btn sm'+(best?' ghost':' safe')+'" type="button" data-fix="escort" data-i="'+i+'">Assign an escort</button></div>';
     }
     return '<div class="trip" role="option" tabindex="0" data-sel="'+i+'" aria-selected="'+(i===S.sel)+'">'+body+'</div>';
   }).join("");
   showPlanTrip(S.sel);
   fillWatchTrips();
+  S.trips.forEach(function(t,i){ if(res[i].ok||!document.getElementById("rb"+i)) return; roadBest(t).then(function(b){ var el=document.getElementById("rb"+i); if(!el||!b) return; el.textContent="Reorder: drop "+b.order[b.order.length-1].name+" last (+"+km(b.extra)+(b.road?" by road":" est.")+")"; }); });
 }
 function showPlanTrip(i){
   S.sel=i; var t=S.trips[i]; if(!t) return;
@@ -383,7 +408,10 @@ function showPlanTrip(i){
 function applyFix(kind,i){
   var t=S.trips[i];
   if(kind==="escort"){ t.escort=true; t._fixed="Escort assigned"; }
-  else { var b=bestSafeOrder(t); if(b){ var before=routeLenEst(t.office,t.stops); t.stops=b.order; t._fixed="Reordered so "+b.order[b.order.length-1].name+" is dropped last (+"+km(Math.max(0,b.len-before))+" est.)"; } }
+  else {
+    roadBest(t).then(function(b){ if(!b) return; t.stops=b.order; t._fixed="Reordered so "+b.order[b.order.length-1].name+" is dropped last (+"+km(b.extra)+(b.road?" by road":" est.")+")"; renderPlan(); showPlanTrip(i); });
+    return;
+  }
   renderPlan(); showPlanTrip(i);
 }
 
@@ -431,7 +459,7 @@ function simulate(trip,rt,scen){
 /* ===== monitor: the rule engine for live GPS ===== */
 function monitor(trip,line,pings){
   var c=cfg(), alerts=[], arrivals=[];
-  var onboard=trip.stops.slice(), pend={}, last=null, devN=0, devOpen=false, stopT=null, stopDone=false, aloneDone=false;
+  var onboard=trip.stops.slice(), pend={}, last=null, devN=0, devOpen=false, stopT=null, stopDone=false, aloneDone=false, seg=1;
   var anchors=[[trip.office.lat,trip.office.lng]].concat(trip.stops.map(function(s){return [s.lat,s.lng];}));
   function add(t,sev,rule,msg,p,act){ alerts.push({t:t,sev:sev,rule:rule,msg:msg,lat:p.lat,lng:p.lng,act:act}); }
   function byName(n){ return trip.stops.filter(function(s){ return s.name.toLowerCase()===String(n).toLowerCase(); })[0]; }
@@ -444,7 +472,7 @@ function monitor(trip,line,pings){
     var p=[g.lat,g.lng];
     if(idx===0) checkAlone(g.t,g);
     if(last && g.t-last.t>c.gap){ add(last.t+c.gap,"high","gps","GPS lost: no location from the cab for "+Math.round((g.t-last.t)/60)+" min.",last,"<b>Call the driver</b>; if there's no answer in 2 minutes, call the passengers and alert the security desk."); }
-    var d=line&&line.length>1?distToLine(p,line):0;
+    var da=line&&line.length>1?distAlong(p,line,seg):{d:0,i:0}, d=da.d; if(d<=c.dev) seg=da.i;
     if(d>c.dev){ devN++; if(devN===2&&!devOpen){ devOpen=true; add(g.t,"high","route","Cab is "+Math.round(d)+" m off the planned route.",g,"<b>Call the driver</b> for the reason and share the live location with the security desk."); } }
     else { devN=0; devOpen=false; }
     var moved=last?hav([last.lat,last.lng],p):999;
@@ -619,7 +647,7 @@ $("#dlTrace").onclick=function(){ var t=demoTrips()[0]; getRoute(t).then(functio
 if(window.L){ planMap=mkMap("planMap"); planLayer=L.layerGroup().addTo(planMap); }
 else { ["#planMap","#watchMap"].forEach(function(id){ $(id).innerHTML='<p class="small muted" style="padding:16px">The map library could not load. Check your connection; the checks and alerts still work.</p>'; }); }
 renderPlan(); route();
-window.LastDrop={checkTrip:checkTrip,bestSafeOrder:bestSafeOrder,simulate:simulate,monitor:monitor,demoTrips:demoTrips,decodePoly:decodePoly,state:S,W:W};
+window.LastDrop={checkTrip:checkTrip,bestSafeOrder:bestSafeOrder,roadBest:roadBest,safeOrders:safeOrders,simulate:simulate,monitor:monitor,demoTrips:demoTrips,decodePoly:decodePoly,state:S,W:W};
 })();
 </script>
 </body>
