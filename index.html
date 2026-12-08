@@ -91,6 +91,8 @@ td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
 .upl{border:1px dashed var(--line);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:6px}
 .note{font-size:12.5px;color:var(--warn)}
 .leaflet-container{font-family:var(--body)}
+/* OpenStreetMap tiles need no key; darkened to suit a night console */
+.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.92) contrast(.9) saturate(.6)}
 .pin{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-family:var(--mono);font-size:12px;font-weight:700;color:#0b1220;border:2px solid #0b1220;box-shadow:0 0 0 2px rgba(255,255,255,.25)}
 .pin.F{background:var(--woman)} .pin.M{background:var(--man)} .pin.O{background:#fff;width:30px;height:30px;font-size:10px}
 .cab{width:20px;height:20px;border-radius:5px;background:#ffd84d;border:2px solid #0b1220;box-shadow:0 0 0 4px rgba(255,216,77,.3)}
@@ -228,7 +230,7 @@ td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
     </div>
   </section>
 </main>
-<footer class="wrap foot">LastDrop · built by Arpit · Demo roster and GPS traces are simulated on real Bengaluru roads. Map © OpenStreetMap contributors, © CARTO · Routing by OSRM.</footer>
+<footer class="wrap foot">LastDrop · built by Arpit · Demo roster and GPS traces are simulated on real Bengaluru roads. Map © OpenStreetMap contributors · Routing by OSRM.</footer>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
@@ -355,11 +357,11 @@ function getRoute(trip){
 
 /* ===== maps ===== */
 var planMap=null, watchMap=null, planLayer=null, watchLayer=null, cabMarker=null, trail=null, alertLayer=null;
-var TILE="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png";
+var TILE="https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 function mkMap(id){
   if(!window.L) return null;
   var m=L.map(id,{zoomControl:true,attributionControl:true}).setView([13.05,77.61],12);
-  L.tileLayer(TILE,{maxZoom:19,subdomains:"abcd",attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors © <a href="https://carto.com/attributions">CARTO</a>'}).addTo(m);
+  L.tileLayer(TILE,{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(m);
   return m;
 }
 function pin(cls,txt){ return L.divIcon({className:"",html:'<div class="pin '+cls+'">'+txt+'</div>',iconSize:[26,26],iconAnchor:[13,13]}); }

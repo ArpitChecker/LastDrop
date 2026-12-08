@@ -55,7 +55,7 @@ The demo roster uses real Bengaluru localities around Manyata Tech Park and real
 - **Plan check:** for each drop order, track who remains on board after every drop; flag the first point where only women remain without an escort. Fixes search all drop orders (up to 7 stops) for the shortest one that is safe.
 - **Routing:** real road routes from the public [OSRM](https://project-osrm.org/) service, with a straight-line fallback if it is unavailable.
 - **Monitor:** a rule engine over the GPS stream: point-to-route distance, ping gaps, dwell detection away from drop points, drop and confirm events, and an on-board roster that updates at every drop.
-- **Map:** Leaflet with OpenStreetMap data (CARTO dark tiles).
+- **Map:** Leaflet with OpenStreetMap tiles, darkened with CSS for a night console. No API keys needed.
 - **Stack:** one HTML file, plain JavaScript, no backend.
 
 ## Product decisions and trade-offs
