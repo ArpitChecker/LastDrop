@@ -245,7 +245,14 @@ function segDist(p,a,b){ var P=xy(p,a),B=xy(b,a),L=B[0]*B[0]+B[1]*B[1],t=L?Math.
 function distToLine(p,line){ var m=1e12; for(var i=1;i<line.length;i++){ var d=segDist(p,line[i-1],line[i]); if(d<m) m=d; } return m; }
 // distance to the part of the route the cab should be on now: searches a window ahead of the last matched segment,
 // so a route that passes the same roads twice can't hide a detour
-function distAlong(p,line,from){ var lo=Math.max(1,from-30), hi=Math.min(line.length-1,from+250), m=1e12, at=from; for(var i=lo;i<=hi;i++){ var d=segDist(p,line[i-1],line[i]); if(d<m){ m=d; at=i; } } return {d:m,i:at}; }
+function cumLen(line){ if(line._cum) return line._cum; var c=[0]; for(var i=1;i<line.length;i++) c.push(c[i-1]+hav(line[i-1],line[i])); line._cum=c; return c; }
+function distAlong(p,line,from,ahead){
+  var c=cumLen(line), base=c[Math.min(from,line.length-1)], lo=from, hi=from, m=1e12, at=from;
+  while(lo>1&&base-c[lo-1]<300) lo--;
+  while(hi<line.length-1&&c[hi+1]-base<ahead) hi++;
+  for(var i=Math.max(1,lo);i<=hi;i++){ var d=segDist(p,line[i-1],line[i]); if(d<m){ m=d; at=i; } }
+  return {d:m,i:at};
+}
 function decodePoly(str){ var i=0,lat=0,lng=0,out=[]; while(i<str.length){ var b,sh=0,r=0; do{ b=str.charCodeAt(i++)-63; r|=(b&31)<<sh; sh+=5; }while(b>=32); lat+=(r&1)?~(r>>1):(r>>1); sh=0;r=0; do{ b=str.charCodeAt(i++)-63; r|=(b&31)<<sh; sh+=5; }while(b>=32); lng+=(r&1)?~(r>>1):(r>>1); out.push([lat/1e5,lng/1e5]); } return out; }
 function lineLen(line){ var s=0; for(var i=1;i<line.length;i++) s+=hav(line[i-1],line[i]); return s; }
 
@@ -438,7 +445,13 @@ function simulate(trip,rt,scen){
   function ping(p,ev){ out.push({t:t,lat:p[0],lng:p[1],ev:ev||""}); }
   for(var i=0;i<pts.length;i++){
     var p=pts[i];
-    if(scen==="detour" && i>mid-6 && i<mid+6){ var j=i-(mid-6), dir=[pts[Math.min(i+1,pts.length-1)][0]-pts[Math.max(i-1,0)][0], pts[Math.min(i+1,pts.length-1)][1]-pts[Math.max(i-1,0)][1]]; p=offsetPoint(p,dir,Math.sin(Math.PI*j/12)*1300); }
+    if(scen==="detour" && i===mid){
+      // drive about 1.2 km away from the route, in the direction that gets farthest from every part of it, then come back
+      var ld=[1,0], bestD=-1;
+      for(var ang=0;ang<360;ang+=20){ var dv=[Math.cos(ang*Math.PI/180),Math.sin(ang*Math.PI/180)], apex=offsetPoint(p,dv,1200), dd=distToLine(apex,rt.line); if(dd>bestD){ bestD=dd; ld=dv; } }
+      for(var e=1;e<=6;e++){ ping(offsetPoint(p,ld,200*e)); t+=DT; }
+      for(var e2=5;e2>=1;e2--){ ping(offsetPoint(p,ld,200*e2)); t+=DT; }
+    }
     if(scen==="dark" && i>=mid && i<Math.min(mid+18,legEnd-2) && drops.indexOf(i)<0){ t+=DT; continue; }
     ping(p); t+=DT;
     if(scen==="stop" && i===mid){ for(var w=0;w<21;w++){ ping(p); t+=DT; } }
@@ -459,7 +472,7 @@ function simulate(trip,rt,scen){
 /* ===== monitor: the rule engine for live GPS ===== */
 function monitor(trip,line,pings){
   var c=cfg(), alerts=[], arrivals=[];
-  var onboard=trip.stops.slice(), pend={}, last=null, devN=0, devOpen=false, stopT=null, stopDone=false, aloneDone=false, seg=1;
+  var onboard=trip.stops.slice(), pend={}, last=null, devN=0, devOpen=false, stopT=null, stopDone=false, aloneDone=false, seg=1, onT=0;
   var anchors=[[trip.office.lat,trip.office.lng]].concat(trip.stops.map(function(s){return [s.lat,s.lng];}));
   function add(t,sev,rule,msg,p,act){ alerts.push({t:t,sev:sev,rule:rule,msg:msg,lat:p.lat,lng:p.lng,act:act}); }
   function byName(n){ return trip.stops.filter(function(s){ return s.name.toLowerCase()===String(n).toLowerCase(); })[0]; }
@@ -472,7 +485,8 @@ function monitor(trip,line,pings){
     var p=[g.lat,g.lng];
     if(idx===0) checkAlone(g.t,g);
     if(last && g.t-last.t>c.gap){ add(last.t+c.gap,"high","gps","GPS lost: no location from the cab for "+Math.round((g.t-last.t)/60)+" min.",last,"<b>Call the driver</b>; if there's no answer in 2 minutes, call the passengers and alert the security desk."); }
-    var da=line&&line.length>1?distAlong(p,line,seg):{d:0,i:0}, d=da.d; if(d<=c.dev) seg=da.i;
+    var ahead=Math.max(1500,(g.t-onT)*30), da=line&&line.length>1?distAlong(p,line,seg,ahead):{d:0,i:0}, d=da.d; if(d<=c.dev){ seg=da.i; onT=g.t; }
+    if(!onboard.length) d=0; // everyone has been dropped: the planned route no longer applies
     if(d>c.dev){ devN++; if(devN===2&&!devOpen){ devOpen=true; add(g.t,"high","route","Cab is "+Math.round(d)+" m off the planned route.",g,"<b>Call the driver</b> for the reason and share the live location with the security desk."); } }
     else { devN=0; devOpen=false; }
     var moved=last?hav([last.lat,last.lng],p):999;
