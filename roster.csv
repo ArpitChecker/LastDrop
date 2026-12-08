@@ -1,0 +1,14 @@
+trip_id,cab,escort,shift_end,seq,name,gender,area,lat,lng
+T1,KA-01-AF-4412,no,23:30,0,Manyata Tech Park,,,13.045,77.6205
+T1,KA-01-AF-4412,no,23:30,1,Arjun,M,Hebbal,13.0359,77.597
+T1,KA-01-AF-4412,no,23:30,2,Priya,F,Sahakar Nagar,13.0627,77.5868
+T1,KA-01-AF-4412,no,23:30,3,Neha,F,Yelahanka New Town,13.1004,77.5963
+T2,KA-03-MB-7719,no,23:30,0,Manyata Tech Park,,,13.045,77.6205
+T2,KA-03-MB-7719,no,23:30,1,Sneha,F,Kalyan Nagar,13.028,77.64
+T2,KA-03-MB-7719,no,23:30,2,Fatima,F,Banaswadi,13.014,77.651
+T3,KA-05-CD-2290,no,23:30,0,Manyata Tech Park,,,13.045,77.6205
+T3,KA-05-CD-2290,no,23:30,1,Kavya,F,HBR Layout,13.035,77.631
+T3,KA-05-CD-2290,no,23:30,2,Rahul,M,Thanisandra,13.0565,77.634
+T4,KA-04-EF-5531,yes,23:30,0,Manyata Tech Park,,,13.045,77.6205
+T4,KA-04-EF-5531,yes,23:30,1,Meera,F,Jakkur,13.078,77.606
+T4,KA-04-EF-5531,yes,23:30,2,Divya,F,Yelahanka,13.1004,77.5963

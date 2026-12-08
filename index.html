@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LastDrop</title>
+<meta name="description" content="LastDrop checks every night-shift cab route before it leaves and watches every trip until each woman employee is home.">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Layout: a night-desk console. Dark by design (it is used at night): plan tonight's routes, then watch trips live on a map. */
+:root{
+  --bg:#0e1420; --panel:#151d2c; --panel2:#1b2537; --line:#2a3650; --ink:#e7ecf5; --muted:#97a3ba;
+  --accent:#7aa2ff; --accent-soft:#1f2c4d;
+  --safe:#4cc38a; --safe-soft:#14301f; --warn:#f2b24c; --warn-soft:#3a2b10; --crit:#ff6b6b; --crit-soft:#3d1a1d;
+  --woman:#ff7eb6; --man:#6cc3ff;
+  --display:"Bricolage Grotesque","Segoe UI",system-ui,sans-serif;
+  --body:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.5}
+h1,h2,h3{font-family:var(--display);margin:0;line-height:1.15;text-wrap:balance}
+h1{font-size:34px} h2{font-size:21px} h3{font-size:16px}
+p{margin:0}
+a{color:var(--accent)}
+code{font-family:var(--mono);font-size:.86em;background:var(--panel2);border:1px solid var(--line);padding:1px 5px;border-radius:4px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+header{border-bottom:1px solid var(--line);background:linear-gradient(180deg,#121a29,var(--bg))}
+.hero{padding:28px 0 22px;display:grid;grid-template-columns:1.3fr 1fr;gap:28px;align-items:end}
+.hero .lede{color:var(--muted);font-size:16px;max-width:640px;margin-top:8px}
+.why{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--warn);border-radius:8px;padding:12px 14px;font-size:13.5px;color:var(--muted)}
+.why b{color:var(--ink)}
+nav{display:flex;gap:2px;margin-top:6px;overflow-x:auto}
+nav a{flex:0 0 auto;text-decoration:none;color:var(--muted);font-weight:500;font-size:14px;padding:10px 14px;border-bottom:3px solid transparent}
+nav a[aria-current="page"]{color:var(--ink);border-bottom-color:var(--accent)}
+main{padding:22px 0 60px}
+.view{display:none;flex-direction:column;gap:16px}
+.view.on{display:flex}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.split{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:16px;align-items:start}
+.map{height:520px;border-radius:10px;border:1px solid var(--line);background:#0b111b}
+.muted{color:var(--muted)} .small{font-size:13px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn{font:inherit;font-size:14px;font-weight:600;border:1px solid var(--accent);background:var(--accent);color:#0b1220;padding:7px 14px;border-radius:8px;cursor:pointer}
+.btn.ghost{background:transparent;color:var(--accent)}
+.btn.sm{font-size:12.5px;padding:4px 10px}
+.btn.safe{background:var(--safe);border-color:var(--safe)}
+.btn:disabled{opacity:.45;cursor:default}
+select,input[type="number"]{font:inherit;font-size:14px;padding:6px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:var(--ink)}
+label{font-size:12.5px;font-weight:600;color:var(--muted)}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.kpi{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.kpi .v{font-family:var(--display);font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}
+.kpi .l{font-size:12.5px;color:var(--muted)}
+.trip{border:1px solid var(--line);border-radius:9px;padding:12px;display:flex;flex-direction:column;gap:8px;cursor:pointer;background:var(--panel)}
+.trip[aria-selected="true"]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.trip .top{display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap}
+.trip .id{font-family:var(--mono);font-weight:500}
+.pax{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px}
+.p{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;background:var(--panel2);border:1px solid var(--line)}
+.p i{font-style:normal;font-family:var(--mono);font-size:11px;font-weight:600;width:18px;height:18px;border-radius:50%;display:inline-grid;place-items:center;color:#0b1220}
+.p i.F{background:var(--woman)} .p i.M{background:var(--man)}
+.arrow{color:var(--muted);font-size:12px}
+.tag{display:inline-block;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.t-safe{background:var(--safe-soft);color:var(--safe)} .t-crit{background:var(--crit-soft);color:var(--crit)} .t-warn{background:var(--warn-soft);color:var(--warn)} .t-muted{background:var(--panel2);color:var(--muted);border:1px solid var(--line)}
+.issue{background:var(--crit-soft);border-radius:8px;padding:9px 11px;font-size:13.5px}
+.fixes{display:flex;gap:8px;flex-wrap:wrap}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--muted)}
+.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:var(--c);vertical-align:-1px}
+.clock{font-family:var(--mono);font-size:28px;font-weight:500;letter-spacing:.02em}
+.feed{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;max-height:430px;overflow:auto}
+.feed li{border:1px solid var(--line);border-left:4px solid var(--muted);border-radius:8px;padding:9px 11px;font-size:13.5px;background:var(--panel2)}
+.feed li.critical{border-left-color:var(--crit)} .feed li.high{border-left-color:var(--warn)} .feed li.ok{border-left-color:var(--safe)}
+.feed .h{display:flex;justify-content:space-between;gap:8px;font-weight:600}
+.feed .tm{font-family:var(--mono);font-size:12px;color:var(--muted);font-weight:400}
+.feed .act{margin-top:4px;color:var(--muted);font-size:12.5px}
+.feed .act b{color:var(--ink);font-weight:600}
+.arrivals{display:flex;flex-wrap:wrap;gap:6px}
+textarea{font:inherit;font-size:13px;width:100%;min-height:190px;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th{text-align:left;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em;font-weight:600;padding:7px 8px;border-bottom:1px solid var(--line)}
+td{padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+.rules td:first-child{width:26%}
+.st{font-size:12.5px} .err{color:var(--crit)} .okc{color:var(--safe)}
+.upl{border:1px dashed var(--line);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:6px}
+.note{font-size:12.5px;color:var(--warn)}
+.leaflet-container{font-family:var(--body)}
+.pin{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-family:var(--mono);font-size:12px;font-weight:700;color:#0b1220;border:2px solid #0b1220;box-shadow:0 0 0 2px rgba(255,255,255,.25)}
+.pin.F{background:var(--woman)} .pin.M{background:var(--man)} .pin.O{background:#fff;width:30px;height:30px;font-size:10px}
+.cab{width:20px;height:20px;border-radius:5px;background:#ffd84d;border:2px solid #0b1220;box-shadow:0 0 0 4px rgba(255,216,77,.3)}
+.foot{color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padding:16px 0 30px}
+[hidden]{display:none!important}
+@media (max-width:900px){ .hero,.split{grid-template-columns:1fr} .kpis{grid-template-columns:repeat(2,1fr)} .map{height:380px} }
+@media (prefers-reduced-motion: reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="hero">
+      <div>
+        <h1>LastDrop</h1>
+        <p class="lede">Checks every night-shift cab route before it leaves, and watches every trip until each woman employee is home.</p>
+      </div>
+      <div class="why"><b>Why now:</b> Karnataka's 2026 amendment to the Shops and Commercial Establishments Act removed the legal requirements that a woman is not the first pick-up or last drop on a night cab, and that guards are provided in those situations. These safeguards are now each company's own policy, so someone has to enforce it on every route, every night. <a href="https://www.thenewsminute.com/karnataka/karnataka-it-union-demands-rollback-of-law-removing-womens-night-shift-safeguards" target="_blank" rel="noopener">Source</a></div>
+    </div>
+    <nav aria-label="Sections">
+      <a href="#plan">1. Plan tonight's routes</a>
+      <a href="#watch">2. Watch a trip live</a>
+      <a href="#data">3. Use your data</a>
+      <a href="#rules">Rules &amp; sources</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <!-- PLAN -->
+  <section class="view" id="v-plan">
+    <div class="kpis" id="kpis"></div>
+    <div class="split">
+      <div class="card">
+        <div class="row" style="justify-content:space-between"><h2>Tonight's drop routes</h2><span class="small muted" id="planSrc">Demo roster · Manyata Tech Park, Bengaluru · 23:30 shift end</span></div>
+        <p class="small muted">Every route is checked before the cab leaves: is a woman ever left alone with the driver? Pick a route to see it on the map and fix it in one click.</p>
+        <div id="trips" style="display:flex;flex-direction:column;gap:10px" role="listbox" aria-label="Trips"></div>
+      </div>
+      <div class="card" style="position:sticky;top:12px">
+        <div class="row" style="justify-content:space-between"><h3 id="mapTitle">Route</h3><span class="small muted" id="mapMeta"></span></div>
+        <div id="planMap" class="map" role="img" aria-label="Map of the selected route"></div>
+        <div class="legend"><span style="--c:var(--woman)">Woman</span><span style="--c:var(--man)">Man</span><span style="--c:#fff">Office</span><span>Numbers are the drop order</span></div>
+        <p class="note" id="routeNote" hidden></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- WATCH -->
+  <section class="view" id="v-watch">
+    <div class="split">
+      <div class="card">
+        <h2>Watch a trip until everyone is home</h2>
+        <p class="small muted">The cab's GPS is checked every ping against the planned route and the safety rules. Pick a trip and a situation to replay at speed.</p>
+        <div class="row">
+          <div><label for="wTrip">Trip</label><br><select id="wTrip"></select></div>
+          <div><label for="wScen">Situation</label><br><select id="wScen">
+            <option value="normal">Normal trip</option>
+            <option value="detour">Driver takes a detour</option>
+            <option value="stop">Unscheduled stop on the way</option>
+            <option value="dark">GPS goes dark</option>
+            <option value="away">Dropped away from home</option>
+            <option value="noconfirm">Cab leaves before she confirms she's home</option>
+          </select></div>
+          <div><label for="wSpeed">Speed</label><br><select id="wSpeed"><option value="30">30x</option><option value="60" selected>60x</option><option value="120">120x</option></select></div>
+        </div>
+        <div class="row">
+          <button class="btn" type="button" id="play">Play</button>
+          <button class="btn ghost" type="button" id="restart">Restart</button>
+          <button class="btn ghost" type="button" id="skip">Jump to end</button>
+          <span class="clock" id="clock">--:--:--</span>
+        </div>
+        <div><label>Safe arrival confirmations</label><div class="arrivals" id="arrivals"></div></div>
+        <h3>Alerts</h3>
+        <ul class="feed" id="feed" aria-live="polite"></ul>
+      </div>
+      <div class="card" style="position:sticky;top:12px">
+        <div class="row" style="justify-content:space-between"><h3 id="wTitle">Live map</h3><span class="small muted" id="wMeta"></span></div>
+        <div id="watchMap" class="map" role="img" aria-label="Live map of the trip"></div>
+        <div class="legend"><span style="--c:#ffd84d">Cab</span><span style="--c:var(--accent)">Planned route</span><span style="--c:var(--crit)">Alert location</span></div>
+        <p class="note" id="wNote" hidden></p>
+      </div>
+    </div>
+    <div class="card" id="reportCard" hidden>
+      <div class="row" style="justify-content:space-between"><h3>Trip report for the security desk</h3><button class="btn sm" type="button" id="copyRep">Copy report</button></div>
+      <textarea id="report" aria-label="Trip report"></textarea>
+      <span class="small muted" id="copyMsg"></span>
+    </div>
+  </section>
+
+  <!-- DATA -->
+  <section class="view" id="v-data">
+    <div class="card">
+      <h2>Use your own roster and GPS logs</h2>
+      <p class="small muted">Files are read in this browser tab only. Road routes come from the public OSRM routing service; only stop coordinates are sent to it, never names.</p>
+      <div class="split" style="align-items:stretch">
+        <div class="upl">
+          <label for="fRoster">1. Roster (required)</label>
+          <input type="file" id="fRoster" accept=".csv,text/csv"><span class="st" id="sRoster"></span>
+          <span class="small muted">One row per stop. Columns: <code>trip_id</code>, <code>seq</code> (0 = office, then drop order), <code>name</code>, <code>gender</code> (F/M, blank for office), <code>lat</code>, <code>lng</code>. Optional: <code>cab</code>, <code>escort</code> (yes/no), <code>shift_end</code> (HH:MM).</span>
+        </div>
+        <div class="upl">
+          <label for="fTrace">2. GPS log (optional, for replay)</label>
+          <input type="file" id="fTrace" accept=".csv,text/csv"><span class="st" id="sTrace"></span>
+          <span class="small muted">Columns: <code>trip_id</code>, <code>time</code> (HH:MM:SS or ISO), <code>lat</code>, <code>lng</code>. Optional: <code>event</code> as <code>drop:Name</code> or <code>confirm:Name</code>.</span>
+        </div>
+      </div>
+      <div class="row"><button class="btn" type="button" id="useData">Check my routes</button><button class="btn ghost" type="button" id="useDemo">Back to demo data</button><span class="st" id="dataMsg"></span></div>
+      <div class="row small"><span class="muted">Templates:</span><button class="btn ghost sm" type="button" id="dlRoster">roster.csv</button><button class="btn ghost sm" type="button" id="dlTrace">gps_log.csv (normal trip T1)</button></div>
+    </div>
+  </section>
+
+  <!-- RULES -->
+  <section class="view" id="v-rules">
+    <div class="card">
+      <h2>Rules LastDrop enforces</h2>
+      <p class="small muted">Based on the conditions Karnataka attached to night work for women until 2026, the state's IT-sector good-practice circular, and police directives in Delhi and Chandigarh. Thresholds are your company's policy; change them here.</p>
+      <table class="rules">
+        <thead><tr><th>Rule</th><th>What LastDrop checks</th><th>Threshold</th></tr></thead>
+        <tbody>
+          <tr><td><b>No woman alone with the driver</b></td><td>Before the trip: the drop order never leaves only women on board without an escort. During the trip: raised the moment it happens.</td><td>Applies to shifts ending between <input type="number" id="nStart" value="20" min="0" max="23" style="width:60px">:00 and <input type="number" id="nEnd" value="6" min="0" max="23" style="width:60px">:00</td></tr>
+          <tr><td><b>Authorised route only</b></td><td>Every GPS ping is compared with the planned road route.</td><td>Off route by more than <input type="number" id="cDev" value="400" min="100" step="50" style="width:80px"> m for 2 pings</td></tr>
+          <tr><td><b>GPS must stay on</b></td><td>Gaps between GPS pings.</td><td>No ping for <input type="number" id="cGap" value="120" min="30" step="30" style="width:80px"> seconds</td></tr>
+          <tr><td><b>No unscheduled stops</b></td><td>Cab stationary away from the office and every drop point.</td><td>Stopped for <input type="number" id="cStop" value="240" min="60" step="30" style="width:80px"> seconds</td></tr>
+          <tr><td><b>Drop at home only</b></td><td>Where the drop actually happened vs the registered home address.</td><td>More than <input type="number" id="cAway" value="200" min="50" step="50" style="width:80px"> m away</td></tr>
+          <tr><td><b>Wait until she is home</b></td><td>After a woman's drop, the cab must not leave until she confirms safe arrival.</td><td>Cab moves more than <input type="number" id="cLeave" value="150" min="50" step="50" style="width:80px"> m first</td></tr>
+        </tbody>
+      </table>
+      <h3>Sources</h3>
+      <ul class="small" style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px">
+        <li><a href="https://www.thenewsminute.com/karnataka/karnataka-it-union-demands-rollback-of-law-removing-womens-night-shift-safeguards" target="_blank" rel="noopener">The News Minute: IT union demands rollback of the 2026 amendment</a> (removed first pick-up/last drop, guards, route checks)</li>
+        <li><a href="https://nishithdesai.com/research-and-articles/hotline/hr-law-hotline/state-government-recommends-best-practices-for-safety-of-women-employees-in-indias-technology-sector-5889" target="_blank" rel="noopener">Nishith Desai Associates: Karnataka good practices for women's safety in the tech sector</a></li>
+        <li><a href="https://www.deccanherald.com/india/drop-women-employees-at-homes-after-8-pm-to-7-am-delhi-police-133143.html" target="_blank" rel="noopener">Deccan Herald: Delhi Police order on dropping women at home, 8 pm to 7 am</a> (cab stays until she confirms)</li>
+        <li><a href="https://www.tribuneindia.com/news/chandigarh/firms-get-dos-and-donts-for-night-travel-by-women-staff-433377" target="_blank" rel="noopener">The Tribune: Chandigarh directives for night travel by women staff</a></li>
+      </ul>
+    </div>
+  </section>
+</main>
+<footer class="wrap foot">LastDrop · built by Arpit · Demo roster and GPS traces are simulated on real Bengaluru roads. Map © OpenStreetMap contributors, © CARTO · Routing by OSRM.</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+(function(){
+"use strict";
+var $=function(s){return document.querySelector(s);};
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];});}
+function km(m){ return (m/1000).toFixed(1)+" km"; }
+
+/* ===== geometry ===== */
+function hav(a,b){ var R=6371000,toR=Math.PI/180,dLa=(b[0]-a[0])*toR,dLo=(b[1]-a[1])*toR,x=Math.sin(dLa/2)*Math.sin(dLa/2)+Math.cos(a[0]*toR)*Math.cos(b[0]*toR)*Math.sin(dLo/2)*Math.sin(dLo/2); return 2*R*Math.asin(Math.sqrt(x)); }
+function xy(p,ref){ var k=111320; return [(p[1]-ref[1])*k*Math.cos(ref[0]*Math.PI/180),(p[0]-ref[0])*k]; }
+function segDist(p,a,b){ var P=xy(p,a),B=xy(b,a),L=B[0]*B[0]+B[1]*B[1],t=L?Math.max(0,Math.min(1,(P[0]*B[0]+P[1]*B[1])/L)):0,dx=P[0]-t*B[0],dy=P[1]-t*B[1]; return Math.sqrt(dx*dx+dy*dy); }
+function distToLine(p,line){ var m=1e12; for(var i=1;i<line.length;i++){ var d=segDist(p,line[i-1],line[i]); if(d<m) m=d; } return m; }
+function decodePoly(str){ var i=0,lat=0,lng=0,out=[]; while(i<str.length){ var b,sh=0,r=0; do{ b=str.charCodeAt(i++)-63; r|=(b&31)<<sh; sh+=5; }while(b>=32); lat+=(r&1)?~(r>>1):(r>>1); sh=0;r=0; do{ b=str.charCodeAt(i++)-63; r|=(b&31)<<sh; sh+=5; }while(b>=32); lng+=(r&1)?~(r>>1):(r>>1); out.push([lat/1e5,lng/1e5]); } return out; }
+function lineLen(line){ var s=0; for(var i=1;i<line.length;i++) s+=hav(line[i-1],line[i]); return s; }
+
+/* ===== demo data: real Bengaluru localities, fictional people ===== */
+var DEMO_OFFICE={name:"Manyata Tech Park",lat:13.0450,lng:77.6205};
+function demoTrips(){
+  function p(name,g,area,lat,lng){ return {name:name,gender:g,area:area,lat:lat,lng:lng}; }
+  return [
+    {id:"T1",cab:"KA-01-AF-4412",driver:"Ravi K",escort:false,shiftEnd:"23:30",office:DEMO_OFFICE,stops:[p("Arjun","M","Hebbal",13.0359,77.5970),p("Priya","F","Sahakar Nagar",13.0627,77.5868),p("Neha","F","Yelahanka New Town",13.1004,77.5963)]},
+    {id:"T2",cab:"KA-03-MB-7719",driver:"Suresh M",escort:false,shiftEnd:"23:30",office:DEMO_OFFICE,stops:[p("Sneha","F","Kalyan Nagar",13.0280,77.6400),p("Fatima","F","Banaswadi",13.0140,77.6510)]},
+    {id:"T3",cab:"KA-05-CD-2290",driver:"Imran S",escort:false,shiftEnd:"23:30",office:DEMO_OFFICE,stops:[p("Kavya","F","HBR Layout",13.0350,77.6310),p("Rahul","M","Thanisandra",13.0565,77.6340)]},
+    {id:"T4",cab:"KA-04-EF-5531",driver:"Manjunath B",escort:true,shiftEnd:"23:30",office:DEMO_OFFICE,stops:[p("Meera","F","Jakkur",13.0780,77.6060),p("Divya","F","Yelahanka",13.1004,77.5963)]}
+  ];
+}
+var S={trips:demoTrips(), demo:true, sel:0, routes:{}, traces:null};
+
+/* ===== config ===== */
+function cfg(){ function v(id,d){ var x=parseFloat($(id).value); return isFinite(x)?x:d; } return {nStart:v("#nStart",20),nEnd:v("#nEnd",6),dev:v("#cDev",400),gap:v("#cGap",120),stop:v("#cStop",240),away:v("#cAway",200),leave:v("#cLeave",150)}; }
+function isNight(hhmm){ var c=cfg(); var h=parseInt(String(hhmm||"23").split(":")[0],10); if(!isFinite(h)) return true; return c.nStart>c.nEnd ? (h>=c.nStart||h<c.nEnd) : (h>=c.nStart&&h<c.nEnd); }
+
+/* ===== planning rules ===== */
+function legDistances(trip){ var pts=[[trip.office.lat,trip.office.lng]].concat(trip.stops.map(function(s){return [s.lat,s.lng];})); var r=[]; for(var i=1;i<pts.length;i++) r.push(hav(pts[i-1],pts[i])*1.35); return r; }
+function checkTrip(trip){
+  var issues=[];
+  if(!isNight(trip.shiftEnd)) return {ok:true,issues:[],night:false};
+  if(trip.escort) return {ok:true,issues:[],night:true};
+  var legs=(S.routes[routeKey(trip)]&&S.routes[routeKey(trip)].legs)||legDistances(trip);
+  var on=trip.stops.slice();
+  var women=on.filter(function(s){return s.gender==="F";}), men=on.filter(function(s){return s.gender==="M";});
+  if(women.length && !men.length){
+    issues.push({sev:"critical",text:"Only women on board from the start ("+women.map(function(w){return w.name;}).join(", ")+") and no escort."});
+    return {ok:false,issues:issues,night:true,noMen:true};
+  }
+  for(var i=0;i<trip.stops.length;i++){
+    on=on.filter(function(s){ return s!==trip.stops[i]; });
+    var w=on.filter(function(s){return s.gender==="F";}), m=on.filter(function(s){return s.gender==="M";});
+    if(w.length && !m.length){
+      var rest=0; for(var j=i+1;j<legs.length;j++) rest+=legs[j];
+      issues.push({sev:"critical",text:"After "+trip.stops[i].name+"'s drop at "+trip.stops[i].area+", "+w.map(function(x){return x.name;}).join(" and ")+(w.length>1?" ride":" rides")+" with only the driver for about "+km(rest)+", and "+w[w.length-1].name+" is the last drop."});
+      break;
+    }
+  }
+  return {ok:!issues.length,issues:issues,night:true};
+}
+function permutations(arr){ if(arr.length<=1) return [arr.slice()]; var out=[]; arr.forEach(function(x,i){ var rest=arr.slice(0,i).concat(arr.slice(i+1)); permutations(rest).forEach(function(p){ out.push([x].concat(p)); }); }); return out; }
+function routeLenEst(office,stops){ var pts=[[office.lat,office.lng]].concat(stops.map(function(s){return [s.lat,s.lng];})); var t=0; for(var i=1;i<pts.length;i++) t+=hav(pts[i-1],pts[i]); return t*1.35; }
+function bestSafeOrder(trip){
+  if(trip.stops.length>7) return null;
+  var best=null;
+  permutations(trip.stops).forEach(function(order){
+    var t={office:trip.office,stops:order,escort:false,shiftEnd:trip.shiftEnd};
+    var on=order.slice(), safe=true;
+    for(var i=0;i<order.length&&safe;i++){ on=on.filter(function(s){return s!==order[i];}); var w=on.some(function(s){return s.gender==="F";}), m=on.some(function(s){return s.gender==="M";}); if(w&&!m) safe=false; }
+    if(!safe) return;
+    var L=routeLenEst(trip.office,order);
+    if(!best||L<best.len) best={order:order,len:L};
+  });
+  return best;
+}
+
+/* ===== routing ===== */
+function routeKey(trip){ return [trip.office.lat,trip.office.lng].concat(trip.stops.map(function(s){return s.lat+","+s.lng;})).join("|"); }
+function getRoute(trip){
+  var k=routeKey(trip); if(S.routes[k]) return Promise.resolve(S.routes[k]);
+  var pts=[[trip.office.lat,trip.office.lng]].concat(trip.stops.map(function(s){return [s.lat,s.lng];}));
+  var url="https://router.project-osrm.org/route/v1/driving/"+pts.map(function(p){return p[1].toFixed(5)+","+p[0].toFixed(5);}).join(";")+"?overview=full&geometries=polyline&steps=false";
+  var ctrl=window.AbortController?new AbortController():null, timer=setTimeout(function(){ if(ctrl) ctrl.abort(); },9000);
+  return fetch(url,ctrl?{signal:ctrl.signal}:{}).then(function(r){ return r.json(); }).then(function(j){
+    clearTimeout(timer);
+    if(j.code!=="Ok"||!j.routes||!j.routes[0]) throw new Error("no route");
+    var rt={line:decodePoly(j.routes[0].geometry),dist:j.routes[0].distance,dur:j.routes[0].duration,legs:j.routes[0].legs.map(function(l){return l.distance;}),road:true};
+    S.routes[k]=rt; return rt;
+  }).catch(function(){
+    clearTimeout(timer);
+    var rt={line:pts,dist:lineLen(pts)*1.35,dur:lineLen(pts)*1.35/8,legs:legDistances(trip),road:false};
+    S.routes[k]=rt; return rt;
+  });
+}
+
+/* ===== maps ===== */
+var planMap=null, watchMap=null, planLayer=null, watchLayer=null, cabMarker=null, trail=null, alertLayer=null;
+var TILE="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png";
+function mkMap(id){
+  if(!window.L) return null;
+  var m=L.map(id,{zoomControl:true,attributionControl:true}).setView([13.05,77.61],12);
+  L.tileLayer(TILE,{maxZoom:19,subdomains:"abcd",attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors © <a href="https://carto.com/attributions">CARTO</a>'}).addTo(m);
+  return m;
+}
+function pin(cls,txt){ return L.divIcon({className:"",html:'<div class="pin '+cls+'">'+txt+'</div>',iconSize:[26,26],iconAnchor:[13,13]}); }
+function drawTrip(map,layer,trip,rt){
+  layer.clearLayers();
+  L.polyline(rt.line,{color:"#7aa2ff",weight:5,opacity:.85,dashArray:rt.road?null:"6 8"}).addTo(layer);
+  L.marker([trip.office.lat,trip.office.lng],{icon:pin("O","OFF")}).bindTooltip(trip.office.name).addTo(layer);
+  trip.stops.forEach(function(s,i){ L.marker([s.lat,s.lng],{icon:pin(s.gender==="F"?"F":"M",i+1)}).bindTooltip((i+1)+". "+esc(s.name)+(s.area?" · "+esc(s.area):"")).addTo(layer); });
+  try{ map.invalidateSize(); map.fitBounds(L.latLngBounds(rt.line).pad(0.12)); }catch(e){}
+}
+
+/* ===== plan view ===== */
+function renderPlan(){
+  var res=S.trips.map(checkTrip), bad=res.filter(function(r){return !r.ok;}).length;
+  var women=0; S.trips.forEach(function(t){ t.stops.forEach(function(s){ if(s.gender==="F") women++; }); });
+  var esc_=S.trips.filter(function(t){return t.escort;}).length;
+  $("#kpis").innerHTML=
+    '<div class="kpi"><div class="v">'+S.trips.length+'</div><div class="l">routes tonight</div></div>'+
+    '<div class="kpi"><div class="v">'+women+'</div><div class="l">women to drop home</div></div>'+
+    '<div class="kpi"><div class="v" style="color:'+(bad?'var(--crit)':'var(--safe)')+'">'+bad+'</div><div class="l">routes leave a woman alone with the driver</div></div>'+
+    '<div class="kpi"><div class="v">'+esc_+'</div><div class="l">escorts assigned</div></div>';
+  $("#trips").innerHTML=S.trips.map(function(t,i){
+    var r=res[i];
+    var status=!r.night?'<span class="tag t-muted">Day shift: rules off</span>':(r.ok?'<span class="tag t-safe">Safe</span>':'<span class="tag t-crit">Needs a fix</span>');
+    var pax=t.stops.map(function(s,j){ return '<span class="p"><i class="'+s.gender+'">'+(s.gender==="F"?"W":"M")+'</i>'+(j+1)+'. '+esc(s.name)+'</span>'; }).join('<span class="arrow">→</span>');
+    var body='<div class="top"><span><span class="id">'+esc(t.id)+'</span> · '+esc(t.cab||"")+(t.driver?' · '+esc(t.driver):'')+' · '+esc(t.shiftEnd||"")+'</span>'+status+'</div>'+
+      '<div class="pax"><span class="p" style="background:transparent">Office</span><span class="arrow">→</span>'+pax+'</div>'+
+      '<div class="small muted">Escort: '+(t.escort?'<b style="color:var(--ink)">assigned</b>':'none')+(t._fixed?' · <span class="okc">'+esc(t._fixed)+'</span>':'')+'</div>';
+    if(!r.ok){
+      var best=bestSafeOrder(t);
+      body+=r.issues.map(function(x){ return '<div class="issue">'+esc(x.text)+'</div>'; }).join("");
+      body+='<div class="fixes">'+(best?'<button class="btn sm safe" type="button" data-fix="reorder" data-i="'+i+'">Reorder: drop '+esc(best.order[best.order.length-1].name)+' last (+'+km(Math.max(0,best.len-routeLenEst(t.office,t.stops)))+' est.)</button>':'')+
+        '<button class="btn sm'+(best?' ghost':' safe')+'" type="button" data-fix="escort" data-i="'+i+'">Assign an escort</button></div>';
+    }
+    return '<div class="trip" role="option" tabindex="0" data-sel="'+i+'" aria-selected="'+(i===S.sel)+'">'+body+'</div>';
+  }).join("");
+  showPlanTrip(S.sel);
+  fillWatchTrips();
+}
+function showPlanTrip(i){
+  S.sel=i; var t=S.trips[i]; if(!t) return;
+  document.querySelectorAll(".trip").forEach(function(el){ el.setAttribute("aria-selected",String(+el.dataset.sel===i)); });
+  $("#mapTitle").textContent="Route "+t.id; $("#mapMeta").textContent="Loading road route...";
+  getRoute(t).then(function(rt){
+    if(S.sel!==i) return;
+    $("#mapMeta").textContent=km(rt.dist)+" · about "+Math.round(rt.dur/60)+" min";
+    $("#routeNote").hidden=rt.road; $("#routeNote").textContent="Road routing is unavailable right now, so straight lines are shown.";
+    if(planMap) drawTrip(planMap,planLayer,t,rt);
+    var r=checkTrip(t); if(!r.ok) { /* refresh text with road distances */ var el=document.querySelector('.trip[data-sel="'+i+'"] .issue'); if(el&&r.issues[0]) el.textContent=r.issues[0].text; }
+  });
+}
+function applyFix(kind,i){
+  var t=S.trips[i];
+  if(kind==="escort"){ t.escort=true; t._fixed="Escort assigned"; }
+  else { var b=bestSafeOrder(t); if(b){ var before=routeLenEst(t.office,t.stops); t.stops=b.order; t._fixed="Reordered so "+b.order[b.order.length-1].name+" is dropped last (+"+km(Math.max(0,b.len-before))+" est.)"; } }
+  renderPlan(); showPlanTrip(i);
+}
+
+/* ===== simulation of a GPS trace ===== */
+function densify(line,step){
+  var out=[line[0]], carry=0;
+  for(var i=1;i<line.length;i++){
+    var a=line[i-1], b=line[i], d=hav(a,b), pos=step-carry;
+    while(pos<=d){ var f=pos/d; out.push([a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f]); pos+=step; }
+    carry=d-(pos-step);
+  }
+  out.push(line[line.length-1]); return out;
+}
+function offsetPoint(p,dir,meters){ var k=111320; var nx=-dir[1],ny=dir[0],L=Math.sqrt(nx*nx+ny*ny)||1; return [p[0]+ny/L*meters/k, p[1]+nx/L*meters/(k*Math.cos(p[0]*Math.PI/180))]; }
+function simulate(trip,rt,scen){
+  var DT=20, pts=densify(rt.line,9*DT);
+  var drops=[], from=0;
+  trip.stops.forEach(function(s){ var best=from,bd=1e12; for(var i=from;i<pts.length;i++){ var d=hav(pts[i],[s.lat,s.lng]); if(d<bd){bd=d;best=i;} } drops.push(best); from=best+1; });
+  var lastW=-1; trip.stops.forEach(function(s,k){ if(s.gender==="F") lastW=k; });
+  var legStart=drops.length>1?drops[0]:0, legEnd=drops.length>1?drops[1]:drops[0], mid=Math.floor((legStart+legEnd)/2);
+  var awayK=lastW>=0?lastW:trip.stops.length-1;
+  if(scen==="away") drops[awayK]=Math.max(awayK>0?drops[awayK-1]+1:1,drops[awayK]-3);
+  var out=[], t=0;
+  function ping(p,ev){ out.push({t:t,lat:p[0],lng:p[1],ev:ev||""}); }
+  for(var i=0;i<pts.length;i++){
+    var p=pts[i];
+    if(scen==="detour" && i>mid-6 && i<mid+6){ var j=i-(mid-6), dir=[pts[Math.min(i+1,pts.length-1)][0]-pts[Math.max(i-1,0)][0], pts[Math.min(i+1,pts.length-1)][1]-pts[Math.max(i-1,0)][1]]; p=offsetPoint(p,dir,Math.sin(Math.PI*j/12)*1300); }
+    if(scen==="dark" && i>=mid && i<Math.min(mid+18,legEnd-2) && drops.indexOf(i)<0){ t+=DT; continue; }
+    ping(p); t+=DT;
+    if(scen==="stop" && i===mid){ for(var w=0;w<21;w++){ ping(p); t+=DT; } }
+    var k=drops.indexOf(i);
+    if(k>=0){
+      var s=trip.stops[k];
+      for(var a=0;a<3;a++){ ping(p); t+=DT; }
+      ping(p,"drop:"+s.name); t+=DT;
+      var skipConfirm = scen==="noconfirm" && k===lastW;
+      if(!skipConfirm){ ping(p); t+=DT; ping(p,"confirm:"+s.name); t+=DT; }
+      if(scen==="away" && k===awayK && k===trip.stops.length-1) break;
+      if(skipConfirm && k===trip.stops.length-1){ for(var b=1;b<=5;b++){ var q=pts[Math.max(0,i-b*2)]; ping(q); t+=DT; } break; }
+    }
+  }
+  return out;
+}
+
+/* ===== monitor: the rule engine for live GPS ===== */
+function monitor(trip,line,pings){
+  var c=cfg(), alerts=[], arrivals=[];
+  var onboard=trip.stops.slice(), pend={}, last=null, devN=0, devOpen=false, stopT=null, stopDone=false, aloneDone=false;
+  var anchors=[[trip.office.lat,trip.office.lng]].concat(trip.stops.map(function(s){return [s.lat,s.lng];}));
+  function add(t,sev,rule,msg,p,act){ alerts.push({t:t,sev:sev,rule:rule,msg:msg,lat:p.lat,lng:p.lng,act:act}); }
+  function byName(n){ return trip.stops.filter(function(s){ return s.name.toLowerCase()===String(n).toLowerCase(); })[0]; }
+  function checkAlone(t,p){
+    if(trip.escort||aloneDone||!isNight(trip.shiftEnd)) return;
+    var w=onboard.filter(function(s){return s.gender==="F";}), m=onboard.filter(function(s){return s.gender==="M";});
+    if(w.length&&!m.length){ aloneDone=true; add(t,"critical","alone",w.map(function(x){return x.name;}).join(" and ")+(w.length>1?" are":" is")+" now alone with the driver, with no escort.",p,"<b>Call "+w[0].name+" now</b> and stay on the line until she is home; send the nearest patrol or escort."); }
+  }
+  pings.forEach(function(g,idx){
+    var p=[g.lat,g.lng];
+    if(idx===0) checkAlone(g.t,g);
+    if(last && g.t-last.t>c.gap){ add(last.t+c.gap,"high","gps","GPS lost: no location from the cab for "+Math.round((g.t-last.t)/60)+" min.",last,"<b>Call the driver</b>; if there's no answer in 2 minutes, call the passengers and alert the security desk."); }
+    var d=line&&line.length>1?distToLine(p,line):0;
+    if(d>c.dev){ devN++; if(devN===2&&!devOpen){ devOpen=true; add(g.t,"high","route","Cab is "+Math.round(d)+" m off the planned route.",g,"<b>Call the driver</b> for the reason and share the live location with the security desk."); } }
+    else { devN=0; devOpen=false; }
+    var moved=last?hav([last.lat,last.lng],p):999;
+    if(moved<25){
+      if(stopT===null) stopT=last?last.t:g.t;
+      var near=anchors.some(function(a){ return hav(a,p)<150; });
+      if(!stopDone&&!near&&g.t-stopT>=c.stop){ stopDone=true; add(g.t,"high","stop","Unscheduled stop for "+Math.round((g.t-stopT)/60)+" min, away from any drop point.",g,"<b>Call the driver</b>; if the reason is unclear, call the passengers."); }
+    } else { stopT=null; stopDone=false; }
+    if(g.ev){
+      var m=g.ev.match(/^(drop|confirm):(.+)$/i);
+      if(m){
+        var s=byName(m[2].trim());
+        if(s&&m[1].toLowerCase()==="drop"){
+          var dh=hav(p,[s.lat,s.lng]);
+          if(dh>c.away) add(g.t,"critical","away",s.name+" was dropped "+Math.round(dh)+" m from her registered home.",g,"<b>Call "+s.name+"</b> to confirm where she is, and ask the driver why.");
+          onboard=onboard.filter(function(x){ return x!==s; });
+          if(s.gender==="F") pend[s.name]={lat:g.lat,lng:g.lng,t:g.t,done:false};
+          else arrivals.push({name:s.name,t:g.t,ok:true});
+          checkAlone(g.t,g);
+        }
+        if(s&&m[1].toLowerCase()==="confirm"){ if(pend[s.name]){ arrivals.push({name:s.name,t:g.t,ok:true}); delete pend[s.name]; } }
+      }
+    }
+    Object.keys(pend).forEach(function(n){ var q=pend[n]; if(!q.done&&hav([q.lat,q.lng],p)>c.leave){ q.done=true; add(g.t,"critical","leave","Cab left before "+n+" confirmed she reached home.",g,"<b>Call "+n+"</b> now; ask the driver to return to her drop point."); } });
+    last=g;
+  });
+  var end=last?last.t:0;
+  Object.keys(pend).forEach(function(n){ arrivals.push({name:n,t:end,ok:false}); if(!pend[n].done) add(end,"critical","leave",n+" has not confirmed she reached home.",last,"<b>Call "+n+"</b>; escalate to the security desk if unreachable."); });
+  alerts.sort(function(a,b){return a.t-b.t;});
+  return {alerts:alerts,arrivals:arrivals,end:end};
+}
+
+/* ===== watch view ===== */
+var W={trip:null,rt:null,pings:[],res:null,t:0,timer:null,shown:0};
+function fillWatchTrips(){
+  var sel=$("#wTrip"), cur=sel.value;
+  sel.innerHTML=S.trips.map(function(t,i){ return '<option value="'+i+'">'+esc(t.id)+' · '+t.stops.map(function(s){return esc(s.name);}).join(", ")+(t.escort?' · escort':'')+'</option>'; }).join("");
+  if(cur!==""&&S.trips[+cur]) sel.value=cur;
+}
+function startClock(t){ var base=8*3600; if(W.trip&&W.trip.shiftEnd){ var a=String(W.trip.shiftEnd).split(":"); base=(+a[0])*3600+(+a[1]||0)*60+15*60; } if(W.real) base=W.realBase; var s=Math.floor(base+t)%86400; return [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(function(x){return String(x).padStart(2,"0");}).join(":"); }
+function setupWatch(){
+  stop();
+  var i=+$("#wTrip").value||0, t=S.trips[i]; if(!t) return;
+  W.trip=t; $("#wTitle").textContent="Trip "+t.id+" · "+(t.cab||""); $("#wMeta").textContent="Loading...";
+  $("#feed").innerHTML=""; $("#arrivals").innerHTML=""; $("#reportCard").hidden=true; $("#clock").textContent="--:--:--";
+  var scen=$("#wScen").value;
+  getRoute(t).then(function(rt){
+    W.rt=rt;
+    var real=S.traces&&S.traces[t.id];
+    $("#wScen").disabled=!!real;
+    if(real){ W.real=true; W.realBase=real.base; W.pings=real.pings; }
+    else { W.real=false; W.pings=simulate(t,rt,scen); }
+    W.res=monitor(t,rt.line,W.pings);
+    $("#wMeta").textContent=(real?"Your GPS log":"Simulated GPS")+" · "+km(rt.dist);
+    $("#wNote").hidden=rt.road; $("#wNote").textContent="Road routing is unavailable right now, so the planned route is drawn as straight lines.";
+    if(watchMap){ drawTrip(watchMap,watchLayer,t,rt); alertLayer.clearLayers(); if(trail) trail.remove(); trail=L.polyline([],{color:"#ffd84d",weight:3,opacity:.9}).addTo(watchLayer); if(cabMarker) cabMarker.remove(); var p0=W.pings[0]; if(p0) cabMarker=L.marker([p0.lat,p0.lng],{icon:L.divIcon({className:"",html:'<div class="cab"></div>',iconSize:[20,20],iconAnchor:[10,10]}),zIndexOffset:1000}).addTo(watchLayer); }
+    W.t=0; W.shown=0; W.idx=0; renderArrivals(); tick(0);
+  });
+}
+function posAt(t){ var ps=W.pings, i=W.idx||0; while(i<ps.length-1&&ps[i+1].t<=t) i++; W.idx=i; return ps[i]; }
+function tick(dt){
+  if(!W.pings.length) return;
+  W.t=Math.min(W.t+dt,W.res.end);
+  var p=posAt(W.t);
+  $("#clock").textContent=startClock(W.t);
+  if(cabMarker&&p){ cabMarker.setLatLng([p.lat,p.lng]); trail.setLatLngs(W.pings.slice(0,W.idx+1).map(function(x){return [x.lat,x.lng];})); }
+  while(W.shown<W.res.alerts.length&&W.res.alerts[W.shown].t<=W.t){ showAlert(W.res.alerts[W.shown]); W.shown++; }
+  renderArrivals();
+  if(W.t>=W.res.end){ stop(); finish(); }
+}
+function showAlert(a){
+  var li=document.createElement("li"); li.className=a.sev;
+  li.innerHTML='<div class="h"><span>'+esc(a.msg)+'</span><span class="tm">'+startClock(a.t)+'</span></div><div class="act">'+a.act+'</div>';
+  $("#feed").prepend(li);
+  if(alertLayer) L.circleMarker([a.lat,a.lng],{radius:9,color:"#ff6b6b",weight:3,fillOpacity:.25}).bindTooltip(esc(a.msg)).addTo(alertLayer);
+}
+function renderArrivals(){
+  var shown={}; (W.res?W.res.arrivals:[]).forEach(function(a){ if(a.t<=W.t||W.t>=W.res.end) shown[a.name]=a; });
+  $("#arrivals").innerHTML=(W.trip?W.trip.stops:[]).map(function(s){ var a=shown[s.name]; var cls=a?(a.ok?"t-safe":"t-crit"):"t-muted"; var txt=a?(a.ok?"home "+startClock(a.t).slice(0,5):"not confirmed"):"on the way"; return '<span class="tag '+cls+'">'+esc(s.name)+': '+txt+'</span>'; }).join("");
+}
+function finish(){
+  var t=W.trip, r=W.res, crit=r.alerts.filter(function(a){return a.sev==="critical";}).length;
+  var lines=["LastDrop trip report","Trip "+t.id+" · Cab "+(t.cab||"-")+" · Driver "+(t.driver||"-")+" · Escort: "+(t.escort?"yes":"no"),"Shift end "+(t.shiftEnd||"-")+" · Trip "+startClock(0).slice(0,5)+" to "+startClock(r.end).slice(0,5),"",
+    "Safe arrival:"].concat(t.stops.map(function(s){ var a=r.arrivals.filter(function(x){return x.name===s.name;})[0]; return "  "+s.name+" ("+(s.gender==="F"?"W":"M")+", "+(s.area||"")+"): "+(a?(a.ok?"home at "+startClock(a.t).slice(0,5):"NOT CONFIRMED"):"no drop recorded"); }),["","Alerts ("+r.alerts.length+", "+crit+" critical):"],
+    r.alerts.length?r.alerts.map(function(a){ return "  "+startClock(a.t)+"  ["+a.sev.toUpperCase()+"] "+a.msg+" Location "+a.lat.toFixed(5)+", "+a.lng.toFixed(5); }):["  None. Trip followed the plan."]);
+  $("#report").value=lines.join("\n"); $("#reportCard").hidden=false; $("#copyMsg").textContent="";
+  if(!r.alerts.length){ var li=document.createElement("li"); li.className="ok"; li.innerHTML='<div class="h"><span>Trip completed with no alerts. Everyone confirmed they are home.</span><span class="tm">'+startClock(r.end)+'</span></div>'; $("#feed").prepend(li); }
+  $("#play").textContent="Play";
+}
+function play(){ if(W.timer){ stop(); return; } if(!W.pings.length) return; if(W.t>=W.res.end) { setupWatch(); setTimeout(play,400); return; } $("#play").textContent="Pause"; var sp=+$("#wSpeed").value; W.timer=setInterval(function(){ tick(sp*0.1); },100); }
+function stop(){ if(W.timer){ clearInterval(W.timer); W.timer=null; } $("#play").textContent="Play"; }
+
+/* ===== CSV ===== */
+function parseCSV(text){
+  var rows=[],row=[],f="",inq=false,i,c; text=String(text).replace(/^﻿/,"");
+  for(i=0;i<text.length;i++){ c=text[i];
+    if(inq){ if(c==='"'){ if(text[i+1]==='"'){f+='"';i++;} else inq=false; } else f+=c; }
+    else if(c==='"') inq=true; else if(c===','){row.push(f);f="";} else if(c==='\n'){row.push(f);rows.push(row);row=[];f="";} else if(c!=='\r') f+=c; }
+  if(f!==""||row.length){row.push(f);rows.push(row);}
+  rows=rows.filter(function(r){return r.some(function(x){return x.trim();});});
+  if(!rows.length) return {head:[],data:[]};
+  var head=rows[0].map(function(h){return h.trim().toLowerCase().replace(/[\s-]+/g,"_");});
+  return {head:head,data:rows.slice(1).map(function(r){var o={};head.forEach(function(h,j){o[h]=(r[j]||"").trim();});return o;})};
+}
+function toCSV(rows,cols){ var e=function(v){ v=String(v==null?"":v); return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; }; return [cols.join(",")].concat(rows.map(function(r){ return cols.map(function(c){return e(r[c]);}).join(","); })).join("\n"); }
+var FILES={};
+function readFile(input,key,st,need){
+  var f=input.files&&input.files[0]; if(!f){ delete FILES[key]; $(st).textContent=""; return; }
+  var rd=new FileReader(); rd.onload=function(){ var p=parseCSV(rd.result), miss=need.filter(function(c){return p.head.indexOf(c)<0;}); if(miss.length){ delete FILES[key]; $(st).innerHTML='<span class="err">Missing: '+miss.join(", ")+'</span>'; return; } FILES[key]=p.data; $(st).innerHTML='<span class="okc">'+p.data.length+' rows ready</span>'; };
+  rd.onerror=function(){ $(st).innerHTML='<span class="err">Could not read the file.</span>'; }; rd.readAsText(f);
+}
+function secOf(s){ s=String(s||"").trim(); var d=new Date(s); if(/T|\d{4}-\d{2}-\d{2}/.test(s)&&!isNaN(d)) return d.getHours()*3600+d.getMinutes()*60+d.getSeconds(); var a=s.split(":").map(Number); if(a.length>=2&&a.every(isFinite)) return a[0]*3600+a[1]*60+(a[2]||0); return NaN; }
+function buildFromFiles(){
+  var rows=FILES.roster, trips={}, errs=[];
+  rows.forEach(function(r,i){
+    var id=r.trip_id, lat=parseFloat(r.lat), lng=parseFloat(r.lng), seq=parseInt(r.seq,10);
+    if(!id||!isFinite(lat)||!isFinite(lng)||!isFinite(seq)){ errs.push(i+2); return; }
+    var t=trips[id]=trips[id]||{id:id,cab:r.cab||"",driver:r.driver||"",escort:/^(y|yes|true|1)$/i.test(r.escort||""),shiftEnd:r.shift_end||"23:30",office:null,_stops:[]};
+    if(r.cab) t.cab=r.cab; if(r.escort) t.escort=/^(y|yes|true|1)$/i.test(r.escort); if(r.shift_end) t.shiftEnd=r.shift_end;
+    if(seq===0) t.office={name:r.name||"Office",lat:lat,lng:lng};
+    else t._stops.push({seq:seq,name:r.name||("Stop "+seq),gender:/^f/i.test(r.gender)?"F":"M",area:r.area||"",lat:lat,lng:lng});
+  });
+  var list=Object.keys(trips).map(function(k){ var t=trips[k]; t.stops=t._stops.sort(function(a,b){return a.seq-b.seq;}); delete t._stops; return t; }).filter(function(t){ return t.office&&t.stops.length; });
+  var traces=null;
+  if(FILES.trace){
+    traces={};
+    FILES.trace.forEach(function(r){ var s=secOf(r.time), lat=parseFloat(r.lat), lng=parseFloat(r.lng); if(!r.trip_id||!isFinite(s)||!isFinite(lat)||!isFinite(lng)) return; (traces[r.trip_id]=traces[r.trip_id]||[]).push({s:s,lat:lat,lng:lng,ev:r.event||""}); });
+    // keep file order and roll over midnight: a time more than 12 h earlier than the previous one belongs to the next day
+    Object.keys(traces).forEach(function(k){ var a=traces[k], off=0, prev=null; a.forEach(function(x){ if(prev!==null && x.s+off<prev-43200) off+=86400; x.s+=off; prev=x.s; }); a.sort(function(x,y){return x.s-y.s;}); var b=a[0].s; traces[k]={base:b,pings:a.map(function(x){ return {t:x.s-b,lat:x.lat,lng:x.lng,ev:x.ev}; })}; });
+  }
+  return {trips:list,traces:traces,bad:errs};
+}
+
+/* ===== routing between views ===== */
+var VIEWS=["plan","watch","data","rules"];
+function route(){
+  var h=(location.hash||"").slice(1); if(VIEWS.indexOf(h)<0) h="plan";
+  VIEWS.forEach(function(v){ $("#v-"+v).classList.toggle("on",v===h); });
+  document.querySelectorAll("nav a").forEach(function(a){ if(a.getAttribute("href")==="#"+h) a.setAttribute("aria-current","page"); else a.removeAttribute("aria-current"); });
+  if(h==="plan"&&planMap) setTimeout(function(){ planMap.invalidateSize(); },50);
+  if(h==="watch"){ if(!watchMap&&window.L){ watchMap=mkMap("watchMap"); watchLayer=L.layerGroup().addTo(watchMap); alertLayer=L.layerGroup().addTo(watchMap); } setTimeout(function(){ if(watchMap) watchMap.invalidateSize(); if(!W.trip) setupWatch(); },60); }
+  if(h!=="watch") stop();
+}
+window.addEventListener("hashchange",route);
+
+/* ===== events ===== */
+$("#trips").addEventListener("click",function(e){ var f=e.target.closest("[data-fix]"); if(f){ e.stopPropagation(); applyFix(f.dataset.fix,+f.dataset.i); return; } var t=e.target.closest("[data-sel]"); if(t) showPlanTrip(+t.dataset.sel); });
+$("#trips").addEventListener("keydown",function(e){ if(e.key==="Enter"){ var t=e.target.closest("[data-sel]"); if(t) showPlanTrip(+t.dataset.sel); } });
+$("#wTrip").addEventListener("change",setupWatch); $("#wScen").addEventListener("change",setupWatch);
+$("#play").onclick=play; $("#restart").onclick=function(){ setupWatch(); };
+$("#skip").onclick=function(){ if(!W.res) return; stop(); tick(W.res.end); };
+$("#copyRep").onclick=function(){ var t=$("#report").value; if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(function(){ $("#copyMsg").textContent="Copied."; },function(){ $("#report").select(); $("#copyMsg").textContent="Press Ctrl+C to copy."; }); else { $("#report").select(); $("#copyMsg").textContent="Press Ctrl+C to copy."; } };
+["#nStart","#nEnd","#cDev","#cGap","#cStop","#cAway","#cLeave"].forEach(function(id){ $(id).addEventListener("change",function(){ renderPlan(); if(W.trip) setupWatch(); }); });
+$("#fRoster").addEventListener("change",function(){ readFile(this,"roster","#sRoster",["trip_id","seq","name","gender","lat","lng"]); });
+$("#fTrace").addEventListener("change",function(){ readFile(this,"trace","#sTrace",["trip_id","time","lat","lng"]); });
+$("#useData").onclick=function(){
+  if(!FILES.roster){ $("#dataMsg").innerHTML='<span class="err">Add a roster file first.</span>'; return; }
+  var b=buildFromFiles();
+  if(!b.trips.length){ $("#dataMsg").innerHTML='<span class="err">No complete trips found. Each trip needs a seq 0 office row and at least one drop.</span>'; return; }
+  S.trips=b.trips; S.traces=b.traces; S.demo=false; S.sel=0; W.trip=null;
+  $("#planSrc").textContent="Your roster · "+b.trips.length+" route"+(b.trips.length>1?"s":"");
+  $("#dataMsg").innerHTML='<span class="okc">Loaded '+b.trips.length+' route'+(b.trips.length>1?'s':'')+(b.traces?' and GPS logs for '+Object.keys(b.traces).length:'')+'.</span>'+(b.bad.length?' Skipped rows: '+b.bad.slice(0,8).join(", "):'')+' <a href="#plan">See the routes →</a>';
+  renderPlan();
+};
+$("#useDemo").onclick=function(){ S.trips=demoTrips(); S.traces=null; S.demo=true; S.sel=0; W.trip=null; $("#planSrc").textContent="Demo roster · Manyata Tech Park, Bengaluru · 23:30 shift end"; $("#dataMsg").textContent="Demo data restored."; renderPlan(); };
+function download(name,text){ try{ var u=URL.createObjectURL(new Blob([text],{type:"text/csv"})), a=document.createElement("a"); a.href=u; a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function(){URL.revokeObjectURL(u);},2000); }catch(e){} }
+function rosterRows(trips){ var rows=[]; trips.forEach(function(t){ rows.push({trip_id:t.id,cab:t.cab,escort:t.escort?"yes":"no",shift_end:t.shiftEnd,seq:0,name:t.office.name,gender:"",area:"",lat:t.office.lat,lng:t.office.lng}); t.stops.forEach(function(s,i){ rows.push({trip_id:t.id,cab:t.cab,escort:t.escort?"yes":"no",shift_end:t.shiftEnd,seq:i+1,name:s.name,gender:s.gender,area:s.area,lat:s.lat,lng:s.lng}); }); }); return rows; }
+$("#dlRoster").onclick=function(){ download("roster.csv",toCSV(rosterRows(demoTrips()),["trip_id","cab","escort","shift_end","seq","name","gender","area","lat","lng"])); };
+$("#dlTrace").onclick=function(){ var t=demoTrips()[0]; getRoute(t).then(function(rt){ var ps=simulate(t,rt,"normal"), b=23*3600+45*60; download("gps_log.csv",toCSV(ps.map(function(p){ var s=(b+p.t)%86400; return {trip_id:t.id,time:[Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(function(x){return String(x).padStart(2,"0");}).join(":"),lat:p.lat.toFixed(6),lng:p.lng.toFixed(6),event:p.ev}; }),["trip_id","time","lat","lng","event"])); }); };
+
+/* ===== start ===== */
+if(window.L){ planMap=mkMap("planMap"); planLayer=L.layerGroup().addTo(planMap); }
+else { ["#planMap","#watchMap"].forEach(function(id){ $(id).innerHTML='<p class="small muted" style="padding:16px">The map library could not load. Check your connection; the checks and alerts still work.</p>'; }); }
+renderPlan(); route();
+window.LastDrop={checkTrip:checkTrip,bestSafeOrder:bestSafeOrder,simulate:simulate,monitor:monitor,demoTrips:demoTrips,decodePoly:decodePoly,state:S,W:W};
+})();
+</script>
+</body>
+</html>
